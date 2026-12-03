@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Famílias de Hogwarts</title>
+<style>
+  :root {
+    --bg: #14110f; --card: #211c18; --card2: #2b241e; --text: #efe4cf; --muted: #a8977c;
+    --gold: #d4a64a; --line: #3a3027;
+    --grifinoria: #ae0001; --sonserina: #2a623d; --corvinal: #1a4a8a; --lufa-lufa: #e0a800; --nenhuma: #6b6155;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: radial-gradient(ellipse at top, #241d17, var(--bg) 60%); color: var(--text);
+    font-family: Georgia, "Times New Roman", serif; min-height: 100vh; }
+  header { text-align: center; padding: 2.5rem 1rem 1rem; }
+  h1 { margin: 0; font-size: clamp(1.8rem, 5vw, 3rem); color: var(--gold); letter-spacing: .05em; }
+  header p { color: var(--muted); margin: .5rem auto 0; max-width: 620px; }
+  .controls { display: flex; flex-wrap: wrap; gap: .75rem; justify-content: center; padding: 1.25rem 1rem; max-width: 1000px; margin: 0 auto; }
+  input, select, button { background: var(--card); color: var(--text); border: 1px solid var(--line); border-radius: 8px;
+    padding: .6rem .8rem; font: inherit; }
+  input { flex: 1 1 220px; }
+  label.check { display: flex; align-items: center; gap: .4rem; color: var(--muted); font-size: .95rem; }
+  .status { text-align: center; color: var(--muted); padding: .5rem; min-height: 1.5rem; }
+  main { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 1.25rem; padding: 1rem 1.25rem 3rem; max-width: 1200px; margin: 0 auto; }
+  .family { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 1rem 1.1rem; }
+  .family h2 { margin: 0 0 .15rem; font-size: 1.35rem; color: var(--gold); }
+  .family .sub { color: var(--muted); font-size: .85rem; margin-bottom: .8rem; }
+  .badges { display: flex; flex-wrap: wrap; gap: .35rem; margin-bottom: .8rem; }
+  .badge { font-size: .75rem; padding: .15rem .55rem; border-radius: 999px; color: #fff; }
+  .members { display: flex; flex-wrap: wrap; gap: .6rem; }
+  .member { width: 82px; text-align: center; cursor: pointer; background: none; border: none; padding: 0; color: var(--text); font: inherit; }
+  .avatar { width: 64px; height: 64px; border-radius: 50%; margin: 0 auto .25rem; background: var(--card2);
+    border: 3px solid var(--nenhuma); object-fit: cover; display: flex; align-items: center; justify-content: center;
+    font-size: 1.3rem; color: var(--muted); overflow: hidden; }
+  .avatar img { width: 100%; height: 100%; object-fit: cover; }
+  .member span { font-size: .75rem; line-height: 1.15; display: block; }
+  .dead { opacity: .55; }
+  dialog { background: var(--card); color: var(--text); border: 1px solid var(--gold); border-radius: 14px; max-width: 420px; width: 92%; padding: 1.25rem; }
+  dialog::backdrop { background: rgba(0,0,0,.7); }
+  dialog h3 { margin: 0 0 .5rem; color: var(--gold); }
+  dialog dl { display: grid; grid-template-columns: auto 1fr; gap: .3rem .8rem; margin: .8rem 0; font-size: .92rem; }
+  dialog dt { color: var(--muted); }
+  dialog dd { margin: 0; }
+  .detail-top { display: flex; gap: 1rem; align-items: center; }
+  .detail-top .avatar { width: 90px; height: 90px; margin: 0; flex-shrink: 0; }
+  button.close { float: right; cursor: pointer; }
+</style>
+</head>
+<body>
+<header>
+  <h1>⚡ Famílias de Hogwarts</h1>
+  <p>Os personagens de Harry Potter agrupados pelo sobrenome, com dados da HP-API.</p>
+</header>
+
+<div class="controls">
+  <input id="busca" type="search" placeholder="Buscar família ou personagem...">
+  <select id="casa">
+    <option value="">Todas as casas</option>
+    <option>Gryffindor</option><option>Slytherin</option><option>Ravenclaw</option><option>Hufflepuff</option>
+  </select>
+  <select id="ordem">
+    <option value="membros">Mais membros primeiro</option>
+    <option value="nome">Ordem alfabética</option>
+  </select>
+  <label class="check"><input type="checkbox" id="soGrandes" checked style="flex:none"> só famílias com 2+ membros</label>
+</div>
+
+<div class="status" id="status">Convocando os personagens…</div>
+<main id="lista"></main>
+
+<dialog id="detalhe"></dialog>
+
+<script>
+const API = "https://hp-api.onrender.com/api/characters";
+const CASAS = {
+  Gryffindor: { nome: "Grifinória", cor: "var(--grifinoria)" },
+  Slytherin:  { nome: "Sonserina",  cor: "var(--sonserina)" },
+  Ravenclaw:  { nome: "Corvinal",   cor: "var(--corvinal)" },
+  Hufflepuff: { nome: "Lufa-Lufa",  cor: "var(--lufa-lufa)" },
+};
+const ANCESTRY = { "pure-blood": "Sangue-puro", "half-blood": "Mestiço", "muggleborn": "Nascido-trouxa",
+  "muggle": "Trouxa", "squib": "Squib", "quarter-veela": "Quarto-veela", "half-veela": "Meio-veela", "half-giant": "Meio-gigante" };
+
+let familias = [];
+const $ = id => document.getElementById(id);
+const casaInfo = h => CASAS[h] || { nome: "Sem casa", cor: "var(--nenhuma)" };
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
+
+function sobrenome(nome) {
+  const partes = nome.trim().split(/\s+/);
+  return partes.length > 1 ? partes[partes.length - 1] : null;
+}
+
+function agrupar(personagens) {
+  const mapa = new Map();
+  for (const p of personagens) {
+    const sn = sobrenome(p.name);
+    if (!sn) continue;
+    if (!mapa.has(sn)) mapa.set(sn, []);
+    mapa.get(sn).push(p);
+  }
+  return [...mapa].map(([nome, membros]) => ({ nome, membros }));
+}
+
+function avatar(p) {
+  const cor = casaInfo(p.house).cor;
+  const inicial = esc(p.name.charAt(0));
+  const img = p.image ? `<img src="${esc(p.image)}" alt="" loading="lazy" onerror="this.remove()">` : "";
+  return `<div class="avatar" style="border-color:${cor}">${img || inicial}</div>`;
+}
+
+function render() {
+  const q = $("busca").value.toLowerCase().trim();
+  const casa = $("casa").value;
+  const soGrandes = $("soGrandes").checked;
+
+  let lista = familias.filter(f => {
+    if (soGrandes && f.membros.length < 2) return false;
+    if (casa && !f.membros.some(m => m.house === casa)) return false;
+    if (q && !f.nome.toLowerCase().includes(q) && !f.membros.some(m => m.name.toLowerCase().includes(q))) return false;
+    return true;
+  });
+
+  lista.sort($("ordem").value === "nome"
+    ? (a, b) => a.nome.localeCompare(b.nome)
+    : (a, b) => b.membros.length - a.membros.length || a.nome.localeCompare(b.nome));
+
+  $("status").textContent = `${lista.length} família(s) encontrada(s)`;
+
+  $("lista").innerHTML = lista.map(f => {
+    const casas = [...new Set(f.membros.map(m => m.house || ""))];
+    const badges = casas.map(h => `<span class="badge" style="background:${casaInfo(h).cor}">${casaInfo(h).nome}</span>`).join("");
+    const membros = f.membros.map(m => {
+      const idx = personagens.indexOf(m);
+      return `<button class="member ${m.alive === false ? "dead" : ""}" data-i="${idx}" title="${esc(m.name)}">
+        ${avatar(m)}<span>${esc(m.name)}</span></button>`;
+    }).join("");
+    return `<section class="family">
+      <h2>Família ${esc(f.nome)}</h2>
+      <div class="sub">${f.membros.length} membro(s)</div>
+      <div class="badges">${badges}</div>
+      <div class="members">${membros}</div>
+    </section>`;
+  }).join("");
+}
+
+function abrirDetalhe(p) {
+  const c = casaInfo(p.house);
+  const linhas = [
+    ["Casa", c.nome],
+    ["Espécie", p.species === "human" ? "Humano" : p.species],
+    ["Origem", ANCESTRY[p.ancestry] || p.ancestry],
+    ["Nascimento", p.dateOfBirth || p.yearOfBirth],
+    ["Patrono", p.patronus],
+    ["Varinha", p.wand && (p.wand.wood || p.wand.core) ? [p.wand.wood, p.wand.core, p.wand.length && p.wand.length + '"'].filter(Boolean).join(", ") : ""],
+    ["Cabelo", p.hairColour],
+    ["Olhos", p.eyeColour],
+    ["Ator/Atriz", p.actor],
+    ["Status", p.alive ? "Vivo(a)" : "Falecido(a)"],
+  ].filter(([, v]) => v);
+
+  const d = $("detalhe");
+  d.innerHTML = `<button class="close" onclick="this.closest('dialog').close()">✕</button>
+    <div class="detail-top">${avatar(p)}<div><h3>${esc(p.name)}</h3>
+    <span class="badge" style="background:${c.cor}">${c.nome}</span></div></div>
+    <dl>${linhas.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join("")}</dl>`;
+  d.showModal();
+}
+
+let personagens = [];
+
+async function carregar() {
+  try {
+    const r = await fetch(API);
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    personagens = await r.json();
+    familias = agrupar(personagens);
+    render();
+  } catch (e) {
+    $("status").innerHTML = "Não consegui falar com a HP-API 😕 (ela pode demorar ~30s para acordar). " +
+      '<button id="tentar">Tentar de novo</button>';
+    $("tentar").onclick = () => { $("status").textContent = "Convocando os personagens…"; carregar(); };
+  }
+}
+
+["busca", "casa", "ordem", "soGrandes"].forEach(id => $(id).addEventListener("input", render));
+$("lista").addEventListener("click", e => {
+  const b = e.target.closest(".member");
+  if (b) abrirDetalhe(personagens[+b.dataset.i]);
+});
+$("detalhe").addEventListener("click", e => { if (e.target.id === "detalhe") e.target.close(); });
+
+carregar();
+</script>
+</body>
+</html>
